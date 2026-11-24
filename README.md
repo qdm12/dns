@@ -141,7 +141,7 @@ For example, the environment variable `UPSTREAM_TYPE` corresponds to the CLI fla
 | `MIDDLEWARE_LOCALDNS_PUBLIC_NAMES_AS_LOCAL` | | Comma separated list of public names to consider as local. For example `github.com,gitlab.com` |
 | `MIDDLEWARE_LOCALDNS_NAMESERVERS_PUBLIC_CIDRS_AS_LOCAL` | | Comma separated list of public nameservers CIDRs to consider as local when reading default nameservers from the system. For example `8.8.8.8/32`. |
 | `MIDDLEWARE_SUBSTITUTER_SUBSTITUTIONS` | | JSON encoded list of substitutions. For example `[{"name":"github.com","ips":["1.2.3.4"]}]`. You can also specify the `type`, `class` and `ttl`, where they default respectively to `A`/`AAAA`, `IN` and `300`. |
-| `CHECK_DNS` | `on` | `on` or `off`. Check resolving github.com using `127.0.0.1:53` at start |
+| `CHECK_DNS` | `on` | `on` or `off`. Check resolving `github.com` using `127.0.0.1:53` at start |
 | `UPDATE_PERIOD` | `24h` | Period to update block lists and restart Unbound. Set to `0` to disable. |
 
 ## Migrate
@@ -163,7 +163,7 @@ The Go API exposed to the public (`pkg/` directory) will stay **stable and compa
 
 ## Connect clients to it
 
-### Option 1: Router (recommended)
+### Option 1: router (recommended)
 
 All machines connected to your router will use the DNS server container by default.
 
@@ -182,7 +182,7 @@ To ensure network clients cannot use another DNS, you might want to
 - Block the outbound TCP 853 port on your router firewall, **except from your Docker host**
 - If you have *Deep packet inspection* on your router, block DNS over HTTPs on port TCP 443
 
-### Option 2: Client, one by one
+### Option 2: client, one by one
 
 You have to configure each machine connected to your router to use the Docker host as their DNS server.
 
@@ -264,7 +264,7 @@ Note that [https://1.1.1.1/help](https://1.1.1.1/help) does not work as the cont
 
 ### Development setup
 
-#### Using VSCode and Docker
+#### Using VSCode and docker
 
 1. Install [Docker](https://docs.docker.com/install/)
     - On Windows, share a drive with Docker Desktop and have the project on that partition
