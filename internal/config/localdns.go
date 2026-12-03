@@ -26,8 +26,13 @@ var (
 
 func (l *LocalDNS) setDefault() {
 	l.Enabled = gosettings.DefaultPointer(l.Enabled, true)
-	privateNameservers, _ := nameserver.GetPrivateDNSServersWithPublicCIDRsAsLocal(
-		l.PublicNameserversAsLocal)
+	// Own addresses are excluded because this program listens on port 53, so a
+	// system nameserver pointing at one of them (for example 127.0.0.1 written
+	// by the program itself) would forward requests back to itself.
+	privateNameservers, _ := nameserver.GetPrivateDNSServers(nameserver.SettingsPrivateDNS{
+		PublicCIDRsAsLocal:  l.PublicNameserversAsLocal,
+		ExcludeOwnAddresses: true,
+	})
 	l.Resolvers = gosettings.DefaultSlice(l.Resolvers, addrsToAddr53(privateNameservers))
 	l.PublicNamesAsLocal = gosettings.DefaultSlice(l.PublicNamesAsLocal, []string{})
 	l.PublicNameserversAsLocal = gosettings.DefaultSlice(l.PublicNameserversAsLocal,

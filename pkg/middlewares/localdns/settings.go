@@ -31,7 +31,9 @@ type Settings struct {
 }
 
 func (s *Settings) SetDefaults() {
-	privateNameservers, _ := nameserver.GetPrivateDNSServersWithPublicCIDRsAsLocal(s.PublicNameserversAsLocal)
+	privateNameservers, _ := nameserver.GetPrivateDNSServers(nameserver.SettingsPrivateDNS{
+		PublicCIDRsAsLocal: s.PublicNameserversAsLocal,
+	})
 	s.Resolvers = gosettings.DefaultSlice(s.Resolvers, addrsToAddr53(privateNameservers))
 	s.PublicNameserversAsLocal = gosettings.DefaultSlice(s.PublicNameserversAsLocal, []netip.Prefix{})
 	s.PublicNamesAsLocal = gosettings.DefaultSlice(s.PublicNamesAsLocal, []string{})
