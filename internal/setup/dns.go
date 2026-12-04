@@ -71,9 +71,16 @@ func setupMiddlewares(userSettings config.Settings, cache Cache,
 	middlewares = append(middlewares, filterMiddleware)
 
 	if *userSettings.LocalDNS.Enabled {
+		// The exclusions are set again because the middleware selects the system
+		// nameservers itself when the configuration found none, and it cannot
+		// know which addresses are answered by this program.
+		serverExclusions := config.LocalDNSServerExclusions(*userSettings.ListeningAddress)
 		localDNSMiddleware, err := localdns.New(localdns.Settings{
 			Resolvers:                userSettings.LocalDNS.Resolvers, // possibly auto-detected
 			PublicNameserversAsLocal: userSettings.LocalDNS.PublicNameserversAsLocal,
+			ExcludeOwnIPv4Addresses:  serverExclusions.ExcludeOwnIPv4Addresses,
+			ExcludeOwnIPv6Addresses:  serverExclusions.ExcludeOwnIPv6Addresses,
+			ExcludeAddresses:         serverExclusions.ExcludeAddresses,
 			Logger:                   loggerConstructor.New(log.SetComponent("local redirector")),
 		})
 		if err != nil {

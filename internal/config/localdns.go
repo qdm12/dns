@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/qdm12/dns/v2/pkg/nameserver"
@@ -24,15 +26,60 @@ var (
 	ErrLocalResolverPortIsZero      = errors.New("local resolver port is zero")
 )
 
-func (l *LocalDNS) setDefault() {
+// LocalDNSServerExclusions returns the nameserver exclusion settings
+// corresponding to the addresses answered by this program on the given
+// listening address. Local requests are forwarded to port 53, therefore a
+// system nameserver matching one of these addresses would have its request
+// forwarded back to this program. Only the exclusion fields of the returned
+// settings are set, [nameserver.SettingsPrivateDNS.PublicCIDRsAsLocal] is left
+// to the caller.
+func LocalDNSServerExclusions(listeningAddress string) (exclusions nameserver.SettingsPrivateDNS) {
+	const dnsPort = 53
+	hostString, portString, err := net.SplitHostPort(listeningAddress)
+	if err != nil {
+		// Empty listening address: all interfaces on any available port,
+		// or invalid address: nothing is excluded and validation will warn.
+		return exclusions
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil || port != dnsPort {
+		// Not answering requests forwarded by the local DNS middleware.
+		return exclusions
+	}
+
+	if hostString == "" {
+		// Wildcard address, answered by both IP families.
+		exclusions.ExcludeOwnIPv4Addresses = true
+		exclusions.ExcludeOwnIPv6Addresses = true
+		return exclusions
+	}
+
+	address, err := netip.ParseAddr(hostString)
+	if err != nil {
+		// A hostname, or an invalid address: nothing is excluded.
+		return exclusions
+	}
+
+	switch address {
+	case netip.IPv4Unspecified():
+		exclusions.ExcludeOwnIPv4Addresses = true
+	case netip.IPv6Unspecified():
+		// The wildcard IPv6 address answers IPv4 requests too, since the
+		// IPv6 only option is not set by the listening code (see net.ListenTCP).
+		exclusions.ExcludeOwnIPv4Addresses = true
+		exclusions.ExcludeOwnIPv6Addresses = true
+	default:
+		exclusions.ExcludeAddresses = []netip.Addr{address.Unmap()}
+	}
+
+	return exclusions
+}
+
+func (l *LocalDNS) setDefault(listeningAddress string) {
 	l.Enabled = gosettings.DefaultPointer(l.Enabled, true)
-	// Own addresses are excluded because this program listens on port 53, so a
-	// system nameserver pointing at one of them (for example 127.0.0.1 written
-	// by the program itself) would forward requests back to itself.
-	privateNameservers, _ := nameserver.GetPrivateDNSServers(nameserver.SettingsPrivateDNS{
-		PublicCIDRsAsLocal:  l.PublicNameserversAsLocal,
-		ExcludeOwnAddresses: true,
-	})
+	privateDNSSettings := LocalDNSServerExclusions(listeningAddress)
+	privateDNSSettings.PublicCIDRsAsLocal = l.PublicNameserversAsLocal
+	privateNameservers, _ := nameserver.GetPrivateDNSServers(privateDNSSettings)
 	l.Resolvers = gosettings.DefaultSlice(l.Resolvers, addrsToAddr53(privateNameservers))
 	l.PublicNamesAsLocal = gosettings.DefaultSlice(l.PublicNamesAsLocal, []string{})
 	l.PublicNameserversAsLocal = gosettings.DefaultSlice(l.PublicNameserversAsLocal,

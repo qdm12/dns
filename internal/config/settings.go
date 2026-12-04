@@ -51,7 +51,7 @@ func (s *Settings) SetDefaults() {
 	s.Log.setDefaults()
 	s.MiddlewareLog.setDefaults()
 	s.Metrics.setDefaults()
-	s.LocalDNS.setDefault()
+	s.LocalDNS.setDefault(*s.ListeningAddress)
 	s.Substituter.SetDefaults()
 	s.Health.SetDefaults()
 	s.CheckDNS = gosettings.DefaultPointer(s.CheckDNS, true)
