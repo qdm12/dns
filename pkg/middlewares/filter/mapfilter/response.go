@@ -9,52 +9,106 @@ import (
 	"github.com/miekg/dns"
 )
 
+// FilterResponse removes the blocked A and AAAA records from the response,
+// in place. It returns true only if all the A and AAAA records of the response
+// are blocked, in which case the caller must discard the response.
+// It returns false if no record is blocked, or if at least one record is not
+// blocked, in which case the blocked records have been removed.
 func (m *Filter) FilterResponse(response *dns.Msg) (blocked bool) {
 	m.updateLock.RLock()
 	defer m.updateLock.RUnlock()
 
-	// Note the response contains the first question of
-	// the request.
-	nameIsLocal := false
-	nameIsAllowed := false
-	nameCanBeRebinded := false
-	if len(response.Question) == 1 {
-		nameIsLocal = m.localChecker.IsFQDNLocal(response.Question[0].Name)
-		nameIsAllowed = m.isFQDNAllowed(strings.ToLower(response.Question[0].Name))
-		_, nameCanBeRebinded = m.allowRebindNames[response.Question[0].Name]
-		if !nameCanBeRebinded && len(m.allowRebindParents) > 0 {
-			labels := dns.SplitDomainName(response.Question[0].Name)
-			for i := range slices.Backward(labels) {
-				parent := dns.Fqdn(strings.Join(labels[i:], "."))
-				if _, ok := m.allowRebindParents[parent]; ok {
-					nameCanBeRebinded = true
-					break
-				}
+	nameIsLocal, nameIsAllowed, nameCanBeRebinded := m.nameFlags(response)
+
+	// Kept answers stays nil until a blocked record is found, so a response
+	// with nothing blocked is left untouched, which also keeps responses
+	// shared between goroutines free of data races.
+	var keptAnswers []dns.RR
+	var addressRecords, blockedRecords int
+
+	for i, rr := range response.Answer {
+		rrtype, blockedReason := m.recordBlockedReason(rr,
+			nameIsLocal, nameIsAllowed, nameCanBeRebinded)
+		if rrtype != "" {
+			addressRecords++
+		}
+
+		if blockedReason == "" {
+			if keptAnswers != nil {
+				keptAnswers = append(keptAnswers, rr)
 			}
-		}
-	}
-
-	for _, rr := range response.Answer {
-		// only filter A and AAAA responses for now
-		rrType := rr.Header().Rrtype
-		var blockedReason string
-		switch rrType {
-		case dns.TypeA:
-			record := rr.(*dns.A) //nolint:forcetypeassert
-			blockedReason = m.isIPBlocked(record.A, nameIsLocal, nameIsAllowed, nameCanBeRebinded)
-		case dns.TypeAAAA:
-			record := rr.(*dns.AAAA) //nolint:forcetypeassert
-			blockedReason = m.isIPBlocked(record.AAAA, nameIsLocal, nameIsAllowed, nameCanBeRebinded)
+			continue
 		}
 
-		if blockedReason != "" {
-			m.metrics.IPsFilteredInc(dns.TypeToString[rrType])
-			m.logger.Log("response blocked for " + rr.Header().Name + " because " + blockedReason)
-			return true
+		if keptAnswers == nil {
+			keptAnswers = make([]dns.RR, 0, len(response.Answer))
+			keptAnswers = append(keptAnswers, response.Answer[:i]...)
 		}
+		blockedRecords++
+		m.metrics.IPsFilteredInc(rrtype)
+		m.logger.Log("record blocked for " + rr.Header().Name + " because " + blockedReason)
 	}
+
+	if blockedRecords == 0 {
+		return false
+	}
+	if blockedRecords == addressRecords {
+		// Nothing is left to answer with, so the whole response is blocked.
+		return true
+	}
+	response.Answer = keptAnswers
 
 	return false
+}
+
+// nameFlags returns the flags based on the question name of the response, used
+// to filter its answer records. The response contains the first question of the
+// request.
+func (m *Filter) nameFlags(response *dns.Msg) (nameIsLocal, nameIsAllowed, nameCanBeRebinded bool) {
+	if len(response.Question) != 1 {
+		return false, false, false
+	}
+
+	name := response.Question[0].Name
+	nameIsLocal = m.localChecker.IsFQDNLocal(name)
+	nameIsAllowed = m.isFQDNAllowed(strings.ToLower(name))
+	_, nameCanBeRebinded = m.allowRebindNames[name]
+	if nameCanBeRebinded || len(m.allowRebindParents) == 0 {
+		return nameIsLocal, nameIsAllowed, nameCanBeRebinded
+	}
+
+	labels := dns.SplitDomainName(name)
+	for i := range slices.Backward(labels) {
+		parent := dns.Fqdn(strings.Join(labels[i:], "."))
+		if _, ok := m.allowRebindParents[parent]; ok {
+			nameCanBeRebinded = true
+			break
+		}
+	}
+
+	return nameIsLocal, nameIsAllowed, nameCanBeRebinded
+}
+
+// recordBlockedReason returns the DNS record type string of an answer record,
+// which is left empty for record types other than A and AAAA since they are the
+// only ones filtered for now. The returned blocked reason is empty when the
+// record is not blocked.
+func (m *Filter) recordBlockedReason(rr dns.RR,
+	nameIsLocal, nameIsAllowed, nameCanBeRebinded bool,
+) (rrtype, blockedReason string) {
+	header := rr.Header()
+	switch header.Rrtype {
+	case dns.TypeA:
+		ipv4Record := rr.(*dns.A) //nolint:forcetypeassert
+		return dns.TypeToString[dns.TypeA], m.isIPBlocked(ipv4Record.A,
+			nameIsLocal, nameIsAllowed, nameCanBeRebinded)
+	case dns.TypeAAAA:
+		ipv6Record := rr.(*dns.AAAA) //nolint:forcetypeassert
+		return dns.TypeToString[dns.TypeAAAA], m.isIPBlocked(ipv6Record.AAAA,
+			nameIsLocal, nameIsAllowed, nameCanBeRebinded)
+	default:
+		return "", ""
+	}
 }
 
 func (m *Filter) isFQDNAllowed(fqdnName string) (allowed bool) {
