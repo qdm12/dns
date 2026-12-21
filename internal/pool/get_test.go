@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -38,16 +39,63 @@ func Test_Pool_Get(t *testing.T) { //nolint:maintidx
 				return &Pool{
 					dialer:  dialer,
 					metrics: metrics,
+					timeNow: timeNow,
 					addrConns: []addressConns{
 						{address: "127.0.0.1:0", conns: []poolConn{}},
 					},
 				}
 			},
 			errMessage: "creating connection: dial tcp 127.0.0.1:0: connect: connection refused",
+			// A dead slot is left behind, so the next call renews it instead of
+			// dialing the same address again, see [Pool.reserveDeadSlot].
 			expectedPool: &Pool{
-				dialer: dialer,
+				dialer:         dialer,
+				oneConnPerAddr: true,
 				addrConns: []addressConns{
-					{address: "127.0.0.1:0", conns: []poolConn{}},
+					{address: "127.0.0.1:0", conns: []poolConn{{
+						addrIndex: 0,
+						connIndex: 0,
+						created:   now,
+						lastUsed:  now,
+						dead:      true,
+					}}},
+				},
+			},
+		},
+		"error_on_first_connection_of_one_of_two_addresses": {
+			makePool: func(ctrl *gomock.Controller) *Pool {
+				metrics := NewMockMetrics(ctrl)
+				// [Pool.newConn] metric calls
+				metrics.EXPECT().NewConnsInc("127.0.0.1:0", outcomeError)
+				// [Pool.Get] metric calls
+				metrics.EXPECT().GetConnInc("127.0.0.1:0", outcomeError)
+				return &Pool{
+					dialer:  dialer,
+					metrics: metrics,
+					timeNow: timeNow,
+					addrConns: []addressConns{
+						{address: dialer.Addresses()[0], conns: []poolConn{{}}},
+						{address: "127.0.0.1:0", conns: []poolConn{}}, // start here
+					},
+					lastUsedAddrIndex: 0,
+				}
+			},
+			errMessage: "creating connection: dial tcp 127.0.0.1:0: connect: connection refused",
+			// The dead address keeps the other one usable: it has a dead slot to
+			// renew when its turn comes, instead of being dialed on every call.
+			expectedPool: &Pool{
+				dialer:            dialer,
+				lastUsedAddrIndex: 1,
+				oneConnPerAddr:    true,
+				addrConns: []addressConns{
+					{address: dialer.Addresses()[0], conns: []poolConn{{}}},
+					{address: "127.0.0.1:0", conns: []poolConn{{
+						addrIndex: 1,
+						connIndex: 0,
+						created:   now,
+						lastUsed:  now,
+						dead:      true,
+					}}},
 				},
 			},
 		},
@@ -347,6 +395,77 @@ func Test_Pool_Get(t *testing.T) { //nolint:maintidx
 		require.NoError(t, err)
 	default:
 	}
+
+	// Checks that an address which cannot be reached before it had its first
+	// connection only costs its share of the calls, and does not block the other
+	// addresses, see https://github.com/qdm12/dns/issues/156.
+	t.Run("unreachable_address_does_not_block_other_addresses", func(t *testing.T) {
+		t.Parallel()
+
+		errUnreachable := errors.New("dial tcp 192.0.2.1:853: connect: connection refused")
+		ctx := t.Context()
+
+		ctrl := gomock.NewController(t)
+		dialer := NewMockDialer(ctrl)
+		metrics := NewMockMetrics(ctrl)
+
+		dialer.EXPECT().Addresses().Return([]string{"1.1.1.1:853", "192.0.2.1:853"})
+		// Expectations are matched in declaration order: the dead address is dialed
+		// for its first connection and fails, the live address is dialed, then the
+		// dead slot left behind is renewed twice and fails, until the last dial
+		// succeeds, which is when the dead address becomes reachable again.
+		dialer.EXPECT().Dial(ctx, "tcp", "192.0.2.1:853").Return(nil, errUnreachable)
+		dialer.EXPECT().Dial(ctx, "tcp", "1.1.1.1:853").Return(&noopConn{}, nil)
+		dialer.EXPECT().Dial(ctx, "tcp", "192.0.2.1:853").Return(nil, errUnreachable).Times(2)
+		dialer.EXPECT().Dial(ctx, "tcp", "192.0.2.1:853").Return(&noopConn{}, nil)
+
+		// [Pool.newConn] and [Pool.renew] metric calls, both of which report
+		// [Metrics.NewConnsInc]: the dead address fails once when dialed for its first
+		// connection, and twice when its dead slot is renewed.
+		metrics.EXPECT().NewConnsInc("1.1.1.1:853", outcomeSuccess)
+		metrics.EXPECT().NewConnsInc("192.0.2.1:853", outcomeError).Times(3)
+		metrics.EXPECT().NewConnsInc("192.0.2.1:853", outcomeSuccess)
+		metrics.EXPECT().RenewConnInc("192.0.2.1:853", renewReasonMarkedDead, outcomeError).Times(2)
+		metrics.EXPECT().RenewConnInc("192.0.2.1:853", renewReasonMarkedDead, outcomeSuccess)
+		metrics.EXPECT().LiveConnInc("1.1.1.1:853")
+		metrics.EXPECT().LiveConnInc("192.0.2.1:853")
+		// [Pool.Get] metric calls, one per call.
+		metrics.EXPECT().GetConnInc("1.1.1.1:853", outcomeSuccess).Times(4)
+		metrics.EXPECT().GetConnInc("192.0.2.1:853", outcomeSuccess)
+		metrics.EXPECT().GetConnInc("192.0.2.1:853", outcomeError).Times(3)
+		// [Pool.Put] metric calls, one per connection obtained.
+		metrics.EXPECT().PutConnInc("1.1.1.1:853", connStateLive).Times(4)
+		metrics.EXPECT().PutConnInc("192.0.2.1:853", connStateLive)
+		metrics.EXPECT().RecordUseTime("1.1.1.1:853", time.Duration(0)).Times(4)
+		metrics.EXPECT().RecordUseTime("192.0.2.1:853", time.Duration(0))
+
+		pool := New(dialer, metrics)
+		// Use the frozen time of the parent test so the in-use durations recorded by
+		// [Pool.Put] are zero.
+		pool.timeNow = timeNow
+
+		getConn := func() (ok bool) {
+			conn, err := pool.Get(ctx, "tcp")
+			if err != nil {
+				return false
+			}
+			pool.Put(conn)
+			return true
+		}
+
+		// The dead address has no connection yet, so it costs one call in two: the
+		// call which dials it, and the call which renews the dead slot left behind.
+		successes := make([]bool, 0, 6)
+		for range 6 {
+			successes = append(successes, getConn())
+		}
+		assert.Equal(t, []bool{false, true, false, true, false, true}, successes)
+
+		// Once the address is reachable again, its dead slot is renewed and both
+		// addresses answer, so the two next calls cannot both fail.
+		assert.True(t, getConn(), "expected a connection once the address is reachable")
+		assert.True(t, getConn(), "expected a connection once the address is reachable")
+	})
 }
 
 func Test_Pool_findNextAvailConn(t *testing.T) {
@@ -497,16 +616,61 @@ func Test_Pool_newConn(t *testing.T) {
 				return &Pool{
 					dialer:  dialer,
 					metrics: metrics,
+					timeNow: timeNow,
 					addrConns: []addressConns{
 						{address: "127.0.0.1:0"},
 					},
 				}
 			},
 			errMessage: "dial tcp 127.0.0.1:0: connect: connection refused",
+			// The address has no connection to renew on a later call, so a dead slot
+			// is left in its place, see [Pool.reserveDeadSlot].
 			expectedPool: &Pool{
-				dialer: dialer,
+				dialer:         dialer,
+				oneConnPerAddr: true,
 				addrConns: []addressConns{
-					{address: "127.0.0.1:0"},
+					{address: "127.0.0.1:0", conns: []poolConn{{
+						addrIndex: 0,
+						connIndex: 0,
+						created:   now,
+						lastUsed:  now,
+						dead:      true,
+					}}},
+				},
+			},
+		},
+		"dial_error_for_address_without_connection": {
+			makePool: func(ctrl *gomock.Controller) *Pool {
+				metrics := NewMockMetrics(ctrl)
+				metrics.EXPECT().NewConnsInc("127.0.0.1:0", outcomeError)
+				return &Pool{
+					dialer:  dialer,
+					metrics: metrics,
+					timeNow: timeNow,
+					addrConns: []addressConns{
+						{address: dialer.Addresses()[0], conns: []poolConn{{}}},
+						{address: "127.0.0.1:0", conns: []poolConn{}}, // start here
+					},
+					lastUsedAddrIndex: 0,
+				}
+			},
+			addrIndex:  1,
+			errMessage: "dial tcp 127.0.0.1:0: connect: connection refused",
+			// The last used address index moves to the dead address, so the next call
+			// starts with the address which has a working connection.
+			expectedPool: &Pool{
+				dialer:            dialer,
+				lastUsedAddrIndex: 1,
+				oneConnPerAddr:    true,
+				addrConns: []addressConns{
+					{address: dialer.Addresses()[0], conns: []poolConn{{}}},
+					{address: "127.0.0.1:0", conns: []poolConn{{
+						addrIndex: 1,
+						connIndex: 0,
+						created:   now,
+						lastUsed:  now,
+						dead:      true,
+					}}},
 				},
 			},
 		},

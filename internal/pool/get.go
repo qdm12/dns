@@ -141,6 +141,10 @@ func (p *Pool) newConn(ctx context.Context, network string) (
 
 	netConn, err := p.dialer.Dial(ctx, network, address)
 	if err != nil {
+		// Leave a dead slot behind when the address has no connection at all,
+		// otherwise [Pool.findAddressForNewConn] keeps returning the same address
+		// on every call and blocks all the other addresses.
+		p.reserveDeadSlot(index)
 		return poolConn{}, index, err
 	}
 
@@ -165,6 +169,39 @@ func (p *Pool) newConn(ctx context.Context, network string) (
 	p.lastUsedAddrIndex = conn.addrIndex
 	p.setIfAllAddrsHaveOneConn()
 	return conn, index, nil
+}
+
+// reserveDeadSlot adds a dead connection slot to the address at the given index,
+// only if that address has no connection. The slot holds no [net.Conn] and is
+// replaced by [Pool.renew] when [Pool.Get] picks it, so an address unreachable
+// from the start costs its share of the requests instead of all of them.
+// It also moves the last used address index to it, so the next call starts with
+// another address, like [Pool.Get] does when renewing a dead connection.
+func (p *Pool) reserveDeadSlot(addrIndex int) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+
+	addrConns := &p.addrConns[addrIndex]
+	if len(addrConns.conns) != 0 {
+		// Another call created a connection in the meantime, or the address already
+		// has a connection to renew on a later call.
+		return
+	}
+
+	now := p.timeNow()
+	slot := poolConn{
+		id:        p.nextID(),
+		addrIndex: addrIndex,
+		connIndex: 0,
+		created:   now,
+		lastUsed:  now,
+		dead:      true,
+	}
+	addrConns.conns = append(addrConns.conns, slot)
+	p.ensureConnIDToIndex(addrConns)
+	addrConns.connIDToIndex[slot.id] = slot.connIndex
+	p.lastUsedAddrIndex = addrIndex
+	p.setIfAllAddrsHaveOneConn()
 }
 
 // findAddressForNewConn finds the address index to use for creating a new connection.

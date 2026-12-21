@@ -44,7 +44,10 @@ func (p *Pool) Renew(ctx context.Context, network string, conn net.Conn) (newCon
 func (p *Pool) renew(ctx context.Context, conn poolConn, network, reason string) (
 	newConn poolConn, err error,
 ) {
-	_ = conn.Close() // ignore error since it may already be closed.
+	// A slot reserved by [Pool.reserveDeadSlot] has no connection to close.
+	if conn.Conn != nil {
+		_ = conn.Close() // ignore error since it may already be closed.
+	}
 
 	p.mutex.Lock()
 	address := p.addressFromConn(conn)
