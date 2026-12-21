@@ -55,11 +55,9 @@ func (f *Checker) IsFQDNLocal(fqdn string) bool {
 
 	commonLocalTLDs := [...]string{
 		".local",
-		".lan",
 		".private",
 		".internal",
 		".corp",
-		".home",
 		".intranet",
 	}
 	for _, commonLocalTLD := range commonLocalTLDs {
