@@ -231,6 +231,7 @@ This container requires the following connections:
 ### Verify DNS connection
 
 1. Verify that you use Cloudflare DNS servers: [https://www.dnsleaktest.com](https://www.dnsleaktest.com) with the Standard or Extended test
+   - Alternatively, [https://www.anonymflow.com/en/tools/dns-leak-test](https://www.anonymflow.com/en/tools/dns-leak-test) runs four single-use lookups and names the resolvers that answered: Cloudflare should be the only operator listed
 1. Verify that DNS SEC is enabled: [https://en.internet.nl/connection](https://en.internet.nl/connection)
 
 Note that [https://1.1.1.1/help](https://1.1.1.1/help) does not work as the container is not a client to Cloudflare servers but a forwarder intermediary. Hence [https://1.1.1.1/help](https://1.1.1.1/help) does not detect a direct connection to them.
