@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/miekg/dns"
+	"github.com/qdm12/dns/v2/internal/dnsmsg"
 	"github.com/qdm12/dns/v2/internal/stateful"
 )
 
@@ -44,7 +45,7 @@ type handler struct {
 
 func (h *handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	if h.filter.FilterRequest(r) {
-		response := new(dns.Msg).SetRcode(r, dns.RcodeRefused)
+		response := dnsmsg.SetRcode(new(dns.Msg), r, dns.RcodeRefused)
 		_ = w.WriteMsg(response)
 		return
 	}
@@ -56,7 +57,7 @@ func (h *handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	response := statefulWriter.Response
 
 	if h.filter.FilterResponse(response) {
-		response = new(dns.Msg).SetRcode(r, dns.RcodeRefused)
+		response = dnsmsg.SetRcode(new(dns.Msg), r, dns.RcodeRefused)
 		_ = w.WriteMsg(response)
 		return
 	}

@@ -37,18 +37,18 @@ func (h *handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		response, err = h.exchanger.Exchange(h.ctx, "tcp", r)
 		if err != nil {
 			h.logErr(err)
-			_ = w.WriteMsg(new(dns.Msg).SetRcode(r, dns.RcodeServerFailure))
+			_ = w.WriteMsg(dnsmsg.SetRcode(new(dns.Msg), r, dns.RcodeServerFailure))
 			return
 		}
 	case err != nil:
 		h.logErr(err)
-		_ = w.WriteMsg(new(dns.Msg).SetRcode(r, dns.RcodeServerFailure))
+		_ = w.WriteMsg(dnsmsg.SetRcode(new(dns.Msg), r, dns.RcodeServerFailure))
 		return
 	case response.Truncated: // only happens for UDP plain queries
 		response, err = h.exchanger.Exchange(h.ctx, "tcp", r)
 		if err != nil {
 			h.logErr(err)
-			_ = w.WriteMsg(new(dns.Msg).SetRcode(r, dns.RcodeServerFailure))
+			_ = w.WriteMsg(dnsmsg.SetRcode(new(dns.Msg), r, dns.RcodeServerFailure))
 			return
 		}
 	}

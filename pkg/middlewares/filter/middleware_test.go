@@ -144,5 +144,9 @@ func newAnswerResponse(request *dns.Msg, addresses ...string) *dns.Msg {
 }
 
 func newRefusedResponse(request *dns.Msg) *dns.Msg {
-	return new(dns.Msg).SetRcode(request, dns.RcodeRefused)
+	response := new(dns.Msg).SetRcode(request, dns.RcodeRefused)
+	// Set by the middleware, see internal/dnsmsg.
+	response.RecursionAvailable = true
+	response.Compress = true
+	return response
 }

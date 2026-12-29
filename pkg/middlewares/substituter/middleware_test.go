@@ -65,6 +65,9 @@ func Test_New(t *testing.T) {
 		},
 	}
 	substitutedResponse.SetReply(request)
+	// Set by the middleware, see internal/dnsmsg.
+	substitutedResponse.RecursionAvailable = true
+	substitutedResponse.Compress = true
 
 	writer.EXPECT().WriteMsg(substitutedResponse)
 
@@ -96,6 +99,9 @@ func Test_handler_ServeDNS(t *testing.T) {
 		},
 	}
 	response.SetReply(request)
+	// Set by the middleware, see internal/dnsmsg.
+	response.RecursionAvailable = true
+	response.Compress = true
 
 	testCases := map[string]struct {
 		settings              Settings

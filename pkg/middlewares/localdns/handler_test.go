@@ -227,9 +227,11 @@ func Test_handler(t *testing.T) {
 	}
 	expectedFinalResponse := &dns.Msg{
 		MsgHdr: dns.MsgHdr{
-			Response: true,
-			Rcode:    dns.RcodeSuccess,
+			Response:           true,
+			RecursionAvailable: true,
+			Rcode:              dns.RcodeSuccess,
 		},
+		Compress: true,
 		Question: []dns.Question{{
 			Name: "domain.local.", Qtype: dns.TypeTXT,
 		}},
@@ -282,6 +284,20 @@ func Test_handler_ServeDNS(t *testing.T) {
 			gomock.AssignableToTypeOf(&dns.Msg{})).
 			Return(response, err)
 		return exchanger
+	}
+
+	newLocalTestHandler := func(ctx context.Context, logger Logger,
+		localExchanges []exchangerIntf, localResolvers []string,
+	) *handler {
+		return &handler{
+			localChecker:   local.New(nil),
+			ctx:            ctx,
+			logger:         logger,
+			next:           next,
+			localExchanges: localExchanges,
+			localResolvers: localResolvers,
+			inFlight:       make(map[string]*inFlightExchange),
+		}
 	}
 
 	testCases := map[string]struct {
@@ -338,25 +354,18 @@ func Test_handler_ServeDNS(t *testing.T) {
 
 				ctx := context.Background()
 
-				localExchanges := []exchangerIntf{
-					makeTestExchanger(ctrl, ctx, nil, errTest),
-				}
-
-				return &handler{
-					localChecker:   local.New(nil),
-					ctx:            ctx,
-					logger:         logger,
-					next:           next,
-					localExchanges: localExchanges,
-					localResolvers: []string{"10.0.0.1:53"},
-					inFlight:       make(map[string]*inFlightExchange),
-				}
+				return newLocalTestHandler(ctx, logger,
+					[]exchangerIntf{makeTestExchanger(ctrl, ctx, nil, errTest)},
+					[]string{"10.0.0.1:53"},
+				)
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeNameError,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeNameError,
 				},
+				Compress: true,
 				Question: []dns.Question{{
 					Qclass: dns.ClassINET,
 					Qtype:  dns.TypeA,
@@ -378,29 +387,22 @@ func Test_handler_ServeDNS(t *testing.T) {
 
 				ctx := context.Background()
 
-				localExchanges := []exchangerIntf{
-					makeTestExchanger(ctrl, ctx, &dns.Msg{
+				return newLocalTestHandler(ctx, logger,
+					[]exchangerIntf{makeTestExchanger(ctrl, ctx, &dns.Msg{
 						MsgHdr: dns.MsgHdr{
 							Rcode: dns.RcodeRefused,
 						},
-					}, nil),
-				}
-
-				return &handler{
-					ctx:            ctx,
-					logger:         logger,
-					localChecker:   local.New(nil),
-					next:           next,
-					localExchanges: localExchanges,
-					localResolvers: []string{"10.0.0.1:53"},
-					inFlight:       make(map[string]*inFlightExchange),
-				}
+					}, nil)},
+					[]string{"10.0.0.1:53"},
+				)
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeNameError,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeNameError,
 				},
+				Compress: true,
 				Question: []dns.Question{{
 					Name: "domain.local.",
 				}},
@@ -415,30 +417,29 @@ func Test_handler_ServeDNS(t *testing.T) {
 			makeHandler: func(ctrl *gomock.Controller) *handler {
 				ctx := context.Background()
 
-				localExchanges := []exchangerIntf{
-					makeTestExchanger(ctrl, ctx, &dns.Msg{
+				// No logger: a successful local exchange logs nothing.
+				return newLocalTestHandler(ctx, Logger(nil),
+					[]exchangerIntf{makeTestExchanger(ctrl, ctx, &dns.Msg{
 						MsgHdr: dns.MsgHdr{
 							Rcode: dns.RcodeSuccess,
 						},
 						Answer: []dns.RR{
 							&dns.TXT{Txt: []string{"handled_by_local"}},
 						},
-					}, nil),
-				}
-
-				return &handler{
-					localChecker:   local.New(nil),
-					ctx:            ctx,
-					next:           next,
-					localExchanges: localExchanges,
-					localResolvers: []string{"10.0.0.1:53"},
-					inFlight:       make(map[string]*inFlightExchange),
-				}
+					}, nil)},
+					[]string{"10.0.0.1:53"},
+				)
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Rcode: dns.RcodeSuccess,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeSuccess,
 				},
+				Compress: true,
+				Question: []dns.Question{{
+					Name: "domain.local.",
+				}},
 				Answer: []dns.RR{
 					&dns.TXT{Txt: []string{"handled_by_local"}},
 				},
@@ -479,23 +480,25 @@ func Test_handler_ServeDNS(t *testing.T) {
 					"domain.local. from 10.0.0.2:53 over udp has " +
 					"rcode REFUSED")
 
-				return &handler{
-					localChecker:   local.New(nil),
-					ctx:            ctx,
-					logger:         logger,
-					next:           next,
-					localExchanges: localExchanges,
-					localResolvers: []string{
+				return newLocalTestHandler(ctx, logger, localExchanges,
+					[]string{
 						"10.0.0.1:53", "10.0.0.2:53",
 						"10.0.0.3:53", "10.0.0.4:53",
 					},
-					inFlight: make(map[string]*inFlightExchange),
-				}
+				)
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Rcode: dns.RcodeSuccess,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeSuccess,
 				},
+				Compress: true,
+				Question: []dns.Question{{
+					Qclass: dns.ClassINET,
+					Qtype:  dns.TypeA,
+					Name:   "domain.local.",
+				}},
 				Answer: []dns.RR{
 					&dns.TXT{Txt: []string{"handled_by_local"}},
 				},
