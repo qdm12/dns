@@ -178,7 +178,7 @@ func (l *Loop) setupAll(ctx context.Context, downloadBlockFiles bool) ( //nolint
 		return nil, fmt.Errorf("setting up filter metrics: %w", err)
 	}
 
-	logger := setup.BuildFilterLogger(l.logger.New(log.SetComponent("filter")))
+	logger := setup.BuildMessageLogger(l.logger.New(log.SetComponent("filter")))
 
 	filterSettings := mapfilter.Settings{
 		Metrics: filterMetrics,

@@ -7,7 +7,29 @@ import (
 	metricsmiddleware "github.com/qdm12/dns/v2/pkg/middlewares/metrics"
 	noopmetrics "github.com/qdm12/dns/v2/pkg/middlewares/metrics/noop"
 	prometheusmetrics "github.com/qdm12/dns/v2/pkg/middlewares/metrics/prometheus"
+	recorddrop "github.com/qdm12/dns/v2/pkg/middlewares/recorddrop"
+	nooprecorddrop "github.com/qdm12/dns/v2/pkg/middlewares/recorddrop/metrics/noop"
+	promrecorddrop "github.com/qdm12/dns/v2/pkg/middlewares/recorddrop/metrics/prometheus"
 )
+
+func recordDropMetrics(metricsType string, //nolint:ireturn
+	commonPrometheus prometheus.Settings,
+) (metrics recorddrop.Metrics, err error) {
+	switch metricsType {
+	case noopString:
+		return nooprecorddrop.New(), nil
+	case prometheusString:
+		metrics, err = promrecorddrop.New(promrecorddrop.Settings{
+			Prometheus: commonPrometheus,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("prometheus metrics: %w", err)
+		}
+		return metrics, nil
+	default:
+		panic("unknown metrics type: " + metricsType)
+	}
+}
 
 func middlewareMetrics(metricsType string,
 	commonPrometheus prometheus.Settings) (

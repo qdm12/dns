@@ -49,6 +49,7 @@ The list of all metrics available is as follows:
 | --- | --- | --- | --- |
 | `dns_hostnames_filtered` | Counter | `class`, `type` | DNS filtered out hostnames by question class and type |
 | `ips_filtered` | Counter | `type` | IP addresses filtered out by response type |
+| `records_dropped` | Counter | `type` | DNS records dropped by record type, at query level (answered with NODATA) and at response level (removed from responses) |
 | `blocked_hostnames` | Gauge | | Total number of hostnames to be blocked by the DNS server filter |
 | `blocked_ips` | Gauge | | Total number of IP addresses to be blocked by the DNS server filter |
 | `blocked_ip_prefixes` | Gauge | | Total number of IP address prefixes to be blocked by the DNS server filter |

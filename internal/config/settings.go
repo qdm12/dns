@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/qdm12/dns/v2/pkg/middlewares/substituter"
 	"github.com/qdm12/gosettings"
 	"github.com/qdm12/gosettings/reader"
@@ -25,19 +27,25 @@ type Settings struct {
 	// on a random available port.
 	// It defaults to ":53".
 	ListeningAddress *string
-	Block            Block
-	Cache            Cache
-	DoH              DoH
-	DoT              DoT
-	Plain            Plain
-	Log              Log
-	MiddlewareLog    MiddlewareLog
-	Metrics          Metrics
-	LocalDNS         LocalDNS
-	Substituter      substituter.Settings
-	Health           Health
-	CheckDNS         *bool
-	UpdatePeriod     *time.Duration
+	// DropRecordTypes is the list of DNS record types that must never be
+	// answered: a query for one of these types is answered with NODATA
+	// (NOERROR rcode and no answer records) without being forwarded upstream,
+	// and records of these types are removed from responses.
+	// It is left nil when unset.
+	DropRecordTypes []uint16
+	Block           Block
+	Cache           Cache
+	DoH             DoH
+	DoT             DoT
+	Plain           Plain
+	Log             Log
+	MiddlewareLog   MiddlewareLog
+	Metrics         Metrics
+	LocalDNS        LocalDNS
+	Substituter     substituter.Settings
+	Health          Health
+	CheckDNS        *bool
+	UpdatePeriod    *time.Duration
 }
 
 func (s *Settings) SetDefaults() {
@@ -124,6 +132,13 @@ func (s *Settings) ToLinesNode() (node *gotree.Node) {
 
 	node.AppendNode(s.Cache.ToLinesNode())
 	node.AppendNode(s.Block.ToLinesNode())
+	if len(s.DropRecordTypes) > 0 {
+		recordTypeNames := make([]string, 0, len(s.DropRecordTypes))
+		for _, recordType := range s.DropRecordTypes {
+			recordTypeNames = append(recordTypeNames, dns.TypeToString[recordType])
+		}
+		node.Appendf("Dropped record types: %s", strings.Join(recordTypeNames, ", "))
+	}
 	node.AppendNode(s.Log.ToLinesNode())
 	node.AppendNode(s.MiddlewareLog.ToLinesNode())
 	node.AppendNode(s.Metrics.ToLinesNode())
@@ -153,6 +168,11 @@ func (s *Settings) Read(reader *reader.Reader, warner Warner) (err error) { //no
 	err = s.Block.read(reader)
 	if err != nil {
 		return fmt.Errorf("block settings: %w", err)
+	}
+
+	s.DropRecordTypes, err = readRecordTypes(reader, "DROP_RECORD_TYPES")
+	if err != nil {
+		return err
 	}
 
 	err = s.Cache.read(reader)

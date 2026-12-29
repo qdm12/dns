@@ -10,6 +10,7 @@ import (
 	cachemiddleware "github.com/qdm12/dns/v2/pkg/middlewares/cache"
 	filtermiddleware "github.com/qdm12/dns/v2/pkg/middlewares/filter"
 	"github.com/qdm12/dns/v2/pkg/middlewares/localdns"
+	recorddrop "github.com/qdm12/dns/v2/pkg/middlewares/recorddrop"
 	"github.com/qdm12/dns/v2/pkg/middlewares/substituter"
 	"github.com/qdm12/dns/v2/pkg/server"
 	"github.com/qdm12/log"
@@ -61,6 +62,23 @@ func setupMiddlewares(userSettings config.Settings, cache Cache,
 		return nil, fmt.Errorf("creating cache middleware: %w", err)
 	}
 	middlewares = append(middlewares, cacheMiddleware)
+
+	dropMetrics, err := recordDropMetrics(userSettings.Metrics.Type, commonPrometheus)
+	if err != nil {
+		return nil, fmt.Errorf("record drop metrics: %w", err)
+	}
+	recordDropMiddleware, err := recorddrop.New(recorddrop.Settings{
+		DropRecordTypes: userSettings.DropRecordTypes,
+		Logger:          BuildMessageLogger(loggerConstructor.New(log.SetComponent("record drop"))),
+		Metrics:         dropMetrics,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("creating record drop middleware: %w", err)
+	}
+	// The record drop middleware wraps the cache middleware so dropped
+	// queries never reach upstream, and is itself wrapped by the filter
+	// middleware so blocked hostnames are refused before being dropped.
+	middlewares = append(middlewares, recordDropMiddleware)
 
 	filterMiddleware, err := filtermiddleware.New(filtermiddleware.Settings{Filter: filter})
 	if err != nil {
