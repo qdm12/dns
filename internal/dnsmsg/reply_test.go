@@ -37,7 +37,27 @@ func Test_SetReply(t *testing.T) {
 					Qclass: dns.ClassINET,
 				}},
 			}
-			response := &dns.Msg{MsgHdr: dns.MsgHdr{Rcode: testCase.rcode}}
+			// The authority section, holding the SOA of a negative
+			// answer, must survive the reply fields being set.
+			soa := &dns.SOA{
+				Hdr: dns.RR_Header{
+					Name:   "test.",
+					Rrtype: dns.TypeSOA,
+					Class:  dns.ClassINET,
+					Ttl:    300,
+				},
+				Ns:      "ns1.test.",
+				Mbox:    "admin.test.",
+				Serial:  1,
+				Refresh: 2,
+				Retry:   3,
+				Expire:  4,
+				Minttl:  300,
+			}
+			response := &dns.Msg{
+				MsgHdr: dns.MsgHdr{Rcode: testCase.rcode},
+				Ns:     []dns.RR{soa},
+			}
 
 			SetReply(response, request)
 
@@ -55,6 +75,7 @@ func Test_SetReply(t *testing.T) {
 					Qtype:  dns.TypeA,
 					Qclass: dns.ClassINET,
 				}},
+				Ns: []dns.RR{soa},
 			}
 			assert.Equal(t, expectedResponse, response)
 		})

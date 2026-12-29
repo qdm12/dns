@@ -2,9 +2,14 @@ package lru
 
 import "github.com/miekg/dns"
 
-func isEmpty(request, response *dns.Msg) (empty bool) {
-	if len(request.Question) == 0 || len(response.Answer) == 0 {
-		return true
+// isEmptyResponse reports whether the response carries answer records
+// and all of them are records without data, such as an A record with a
+// nil address. Such synthetic responses are not cacheable. A response
+// with no answer section is not reported empty here: that is a NODATA
+// response, handled by negative caching separately.
+func isEmptyResponse(response *dns.Msg) (empty bool) {
+	if len(response.Answer) == 0 {
+		return false
 	}
 
 	for _, rr := range response.Answer {

@@ -46,15 +46,20 @@ func New(settings Settings) (cache *LRU, err error) {
 }
 
 func (l *LRU) Add(request, response *dns.Msg) {
-	if isEmpty(request, response) {
+	if len(request.Question) == 0 {
 		// cannot make key if there is no question
-		// and do not store empty response.
+		l.metrics.CacheInsertEmptyInc()
+		return
+	}
+
+	expUnix, cacheable := getExpUnix(response, l.timeNow().Unix())
+	if !cacheable {
+		// empty response, or error rcode such as SERVFAIL, must not be stored
 		l.metrics.CacheInsertEmptyInc()
 		return
 	}
 
 	key := makeKey(request)
-	expUnix := getExpUnix(response, l.timeNow().Unix())
 	responseCopy := response.Copy()
 
 	l.mutex.Lock()

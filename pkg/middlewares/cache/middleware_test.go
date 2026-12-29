@@ -32,8 +32,12 @@ func Test_Middleware_ServeDNS(t *testing.T) {
 
 				// A cached response does not carry the reply fields of the
 				// request it was stored for, they are set when it is served.
+				// Its authority section, holding the SOA proving the negative
+				// answer, must be replayed as is.
 				cachedResponse := &dns.Msg{
-					MsgHdr: dns.MsgHdr{Response: true, Rcode: dns.RcodeNameError},
+					MsgHdr:   dns.MsgHdr{Response: true, Rcode: dns.RcodeNameError},
+					Question: []dns.Question{{Name: "stale.", Qtype: dns.TypeA, Qclass: dns.ClassINET}},
+					Ns:       []dns.RR{newTestSOA()},
 				}
 
 				cacheMock := NewMockCache(ctrl)
@@ -58,6 +62,7 @@ func Test_Middleware_ServeDNS(t *testing.T) {
 					Rcode:            dns.RcodeNameError,
 				},
 				Question: newTestQuestion(),
+				Ns:       []dns.RR{newTestSOA()},
 			},
 		},
 		"cache_hit_answer": {
@@ -226,6 +231,25 @@ func newTestAnswer() *dns.A {
 			Ttl:    answerTTL,
 		},
 		A: netip.MustParseAddr("1.2.3.4").AsSlice(),
+	}
+}
+
+func newTestSOA() *dns.SOA {
+	const soaTTL uint32 = 300
+	return &dns.SOA{
+		Hdr: dns.RR_Header{
+			Name:   "test.",
+			Rrtype: dns.TypeSOA,
+			Class:  dns.ClassINET,
+			Ttl:    soaTTL,
+		},
+		Ns:      "ns1.test.",
+		Mbox:    "admin.test.",
+		Serial:  1,
+		Refresh: 2,
+		Retry:   3,
+		Expire:  4,
+		Minttl:  soaTTL,
 	}
 }
 
