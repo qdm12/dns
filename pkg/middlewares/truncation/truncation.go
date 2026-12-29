@@ -9,7 +9,7 @@ import (
 type Middleware struct{}
 
 func New() (middleware *Middleware) {
-	return new(Middleware)
+	return &Middleware{}
 }
 
 func (m *Middleware) String() string { return "truncation" }
@@ -47,8 +47,8 @@ func (h *truncatingHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	// section 6.2.3, the server must treat it as 512.
 	maxSize := uint16(dns.MinMsgSize)
 	opt := r.IsEdns0()
-	if opt != nil && opt.UDPSize() > dns.MinMsgSize {
-		maxSize = opt.UDPSize()
+	if opt != nil {
+		maxSize = max(maxSize, opt.UDPSize())
 	}
 
 	h.next.ServeDNS(&truncatingWriter{
@@ -64,7 +64,7 @@ type truncatingWriter struct {
 }
 
 func (w *truncatingWriter) WriteMsg(response *dns.Msg) error {
-	truncateToFit(response, w.maxSize)
+	_ = truncateToFit(response, w.maxSize)
 	return w.ResponseWriter.WriteMsg(response)
 }
 

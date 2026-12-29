@@ -11,16 +11,14 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-const testDomain = "example.com."
-
-// newTestRequest returns a query for the test domain, with an OPT
-// record advertising the given UDP payload size, or without one when
-// the size is zero.
+// newTestRequest returns a query for example.com, with an OPT record
+// advertising the given UDP payload size, or without one when the
+// size is zero.
 func newTestRequest(udpPayloadSize uint16) *dns.Msg {
 	request := &dns.Msg{
 		MsgHdr: dns.MsgHdr{Id: 1234, RecursionDesired: true},
 		Question: []dns.Question{{
-			Name:   testDomain,
+			Name:   "example.com.",
 			Qtype:  dns.TypeA,
 			Qclass: dns.ClassINET,
 		}},
@@ -31,7 +29,7 @@ func newTestRequest(udpPayloadSize uint16) *dns.Msg {
 	return request
 }
 
-// newTestResponse returns an answer for the test domain with the given
+// newTestResponse returns an answer for example.com with the given
 // number of A records. With 32 records the packed response exceeds 512
 // bytes while fitting within 1232 bytes, the UDP payload size this
 // server advertises.
@@ -40,7 +38,7 @@ func newTestResponse(answerCount uint) *dns.Msg {
 	for i := range answerCount {
 		answers = append(answers, &dns.A{
 			Hdr: dns.RR_Header{
-				Name:   testDomain,
+				Name:   "example.com.",
 				Rrtype: dns.TypeA,
 				Class:  dns.ClassINET,
 				Ttl:    60,
@@ -62,12 +60,12 @@ func newTestResponse(answerCount uint) *dns.Msg {
 	}
 }
 
-func requirePackedSize(t *testing.T, response *dns.Msg,
-	minLength uint16, maxLength uint16,
+func assertPackedSize(t *testing.T, response *dns.Msg,
+	minLength, maxLength uint16,
 ) {
 	t.Helper()
 	packed, err := response.Pack()
-	require.NoError(t, err)
+	assert.NoError(t, err)
 	assert.Greater(t, len(packed), int(minLength))
 	assert.LessOrEqual(t, len(packed), int(maxLength))
 }
@@ -161,7 +159,7 @@ func Test_truncateToFit(t *testing.T) {
 					response.Answer)
 			}
 			if testCase.expectedMaxPacked > 0 {
-				requirePackedSize(t, response, 0, testCase.expectedMaxPacked)
+				assertPackedSize(t, response, 0, testCase.expectedMaxPacked)
 			}
 		})
 	}
@@ -236,7 +234,7 @@ func Test_truncatingHandler_ServeDNS(t *testing.T) {
 				assert.Len(t, written.Answer, 32)
 				return
 			}
-			requirePackedSize(t, written, 0, dns.MinMsgSize)
+			assertPackedSize(t, written, 0, dns.MinMsgSize)
 			assert.Greater(t, len(written.Answer), 0,
 				"truncation must keep as many answers as fit")
 			assert.Less(t, len(written.Answer), 32)

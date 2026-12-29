@@ -1,5 +1,4 @@
-// Package dnsmsg contains helpers around the [dns.Msg] message type
-// from github.com/miekg/dns.
+// Package dnsmsg contains helpers around the [dns.Msg] message type.
 package dnsmsg
 
 import (
