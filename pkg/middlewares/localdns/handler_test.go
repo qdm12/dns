@@ -286,20 +286,6 @@ func Test_handler_ServeDNS(t *testing.T) {
 		return exchanger
 	}
 
-	newLocalTestHandler := func(ctx context.Context, logger Logger,
-		localExchanges []exchangerIntf, localResolvers []string,
-	) *handler {
-		return &handler{
-			localChecker:   local.New(nil),
-			ctx:            ctx,
-			logger:         logger,
-			next:           next,
-			localExchanges: localExchanges,
-			localResolvers: localResolvers,
-			inFlight:       make(map[string]*inFlightExchange),
-		}
-	}
-
 	testCases := map[string]struct {
 		request     *dns.Msg
 		makeHandler func(ctrl *gomock.Controller) *handler
@@ -354,10 +340,15 @@ func Test_handler_ServeDNS(t *testing.T) {
 
 				ctx := context.Background()
 
-				return newLocalTestHandler(ctx, logger,
-					[]exchangerIntf{makeTestExchanger(ctrl, ctx, nil, errTest)},
-					[]string{"10.0.0.1:53"},
-				)
+				return &handler{
+					localChecker:   local.New(nil),
+					ctx:            ctx,
+					logger:         logger,
+					next:           next,
+					localExchanges: []exchangerIntf{makeTestExchanger(ctrl, ctx, nil, errTest)},
+					localResolvers: []string{"10.0.0.1:53"},
+					inFlight:       make(map[string]*inFlightExchange),
+				}
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
@@ -387,14 +378,19 @@ func Test_handler_ServeDNS(t *testing.T) {
 
 				ctx := context.Background()
 
-				return newLocalTestHandler(ctx, logger,
-					[]exchangerIntf{makeTestExchanger(ctrl, ctx, &dns.Msg{
+				return &handler{
+					localChecker: local.New(nil),
+					ctx:          ctx,
+					logger:       logger,
+					next:         next,
+					localExchanges: []exchangerIntf{makeTestExchanger(ctrl, ctx, &dns.Msg{
 						MsgHdr: dns.MsgHdr{
 							Rcode: dns.RcodeRefused,
 						},
 					}, nil)},
-					[]string{"10.0.0.1:53"},
-				)
+					localResolvers: []string{"10.0.0.1:53"},
+					inFlight:       make(map[string]*inFlightExchange),
+				}
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
@@ -418,8 +414,12 @@ func Test_handler_ServeDNS(t *testing.T) {
 				ctx := context.Background()
 
 				// No logger: a successful local exchange logs nothing.
-				return newLocalTestHandler(ctx, Logger(nil),
-					[]exchangerIntf{makeTestExchanger(ctrl, ctx, &dns.Msg{
+				return &handler{
+					localChecker: local.New(nil),
+					ctx:          ctx,
+					logger:       Logger(nil),
+					next:         next,
+					localExchanges: []exchangerIntf{makeTestExchanger(ctrl, ctx, &dns.Msg{
 						MsgHdr: dns.MsgHdr{
 							Rcode: dns.RcodeSuccess,
 						},
@@ -427,8 +427,9 @@ func Test_handler_ServeDNS(t *testing.T) {
 							&dns.TXT{Txt: []string{"handled_by_local"}},
 						},
 					}, nil)},
-					[]string{"10.0.0.1:53"},
-				)
+					localResolvers: []string{"10.0.0.1:53"},
+					inFlight:       make(map[string]*inFlightExchange),
+				}
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
@@ -480,12 +481,18 @@ func Test_handler_ServeDNS(t *testing.T) {
 					"domain.local. from 10.0.0.2:53 over udp has " +
 					"rcode REFUSED")
 
-				return newLocalTestHandler(ctx, logger, localExchanges,
-					[]string{
+				return &handler{
+					localChecker:   local.New(nil),
+					ctx:            ctx,
+					logger:         logger,
+					next:           next,
+					localExchanges: localExchanges,
+					localResolvers: []string{
 						"10.0.0.1:53", "10.0.0.2:53",
 						"10.0.0.3:53", "10.0.0.4:53",
 					},
-				)
+					inFlight: make(map[string]*inFlightExchange),
+				}
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{

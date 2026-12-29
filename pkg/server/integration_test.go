@@ -108,8 +108,11 @@ func Test_Server_Mocks(t *testing.T) {
 					Class:  1232, // UDP size
 				},
 				// The OPT record of the upstream response is replaced
-				// with one describing this server, its options such as
-				// the upstream padding must not leak, see dnsmsg.finalize.
+				// with one describing this server. Its options such as the
+				// upstream padding must not leak: padding is the upstream
+				// server’s countermeasure against traffic analysis of the
+				// upstream connection, never something the client asked for,
+				// so dropping it has no end user impact, see dnsmsg.finalize.
 			},
 		},
 	}
@@ -156,8 +159,11 @@ func Test_Server_Mocks(t *testing.T) {
 					Class:  1232, // UDP size
 				},
 				// The OPT record of the upstream response is replaced
-				// with one describing this server, its options such as
-				// the upstream padding must not leak, see dnsmsg.finalize.
+				// with one describing this server. Its options such as the
+				// upstream padding must not leak: padding is the upstream
+				// server’s countermeasure against traffic analysis of the
+				// upstream connection, never something the client asked for,
+				// so dropping it has no end user impact, see dnsmsg.finalize.
 			},
 		},
 	}
