@@ -1,4 +1,4 @@
-package server
+package truncation
 
 import (
 	"fmt"
@@ -8,18 +8,19 @@ import (
 	"github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
 
-const truncationTestDomain = "us.aws.cdn.hf.co."
+const testDomain = "example.com."
 
-// newTruncationTestRequest returns a query for the test domain, with an
-// OPT record advertising the given UDP payload size, or without one when
+// newTestRequest returns a query for the test domain, with an OPT
+// record advertising the given UDP payload size, or without one when
 // the size is zero.
-func newTruncationTestRequest(udpPayloadSize uint16) *dns.Msg {
+func newTestRequest(udpPayloadSize uint16) *dns.Msg {
 	request := &dns.Msg{
 		MsgHdr: dns.MsgHdr{Id: 1234, RecursionDesired: true},
 		Question: []dns.Question{{
-			Name:   truncationTestDomain,
+			Name:   testDomain,
 			Qtype:  dns.TypeA,
 			Qclass: dns.ClassINET,
 		}},
@@ -30,16 +31,16 @@ func newTruncationTestRequest(udpPayloadSize uint16) *dns.Msg {
 	return request
 }
 
-// newTruncationTestResponse returns an answer for the test domain with
-// the given number of A records. With 32 records the packed response
-// exceeds 512 bytes while fitting within 1232 bytes, the UDP payload
-// size this server advertises.
-func newTruncationTestResponse(answerCount int) *dns.Msg {
+// newTestResponse returns an answer for the test domain with the given
+// number of A records. With 32 records the packed response exceeds 512
+// bytes while fitting within 1232 bytes, the UDP payload size this
+// server advertises.
+func newTestResponse(answerCount uint) *dns.Msg {
 	answers := make([]dns.RR, 0, answerCount)
 	for i := range answerCount {
 		answers = append(answers, &dns.A{
 			Hdr: dns.RR_Header{
-				Name:   truncationTestDomain,
+				Name:   testDomain,
 				Rrtype: dns.TypeA,
 				Class:  dns.ClassINET,
 				Ttl:    60,
@@ -56,19 +57,19 @@ func newTruncationTestResponse(answerCount int) *dns.Msg {
 			RecursionAvailable: true,
 		},
 		Compress: true,
-		Question: newTruncationTestRequest(0).Question,
+		Question: newTestRequest(0).Question,
 		Answer:   answers,
 	}
 }
 
 func requirePackedSize(t *testing.T, response *dns.Msg,
-	minLength int, maxLength int,
+	minLength uint16, maxLength uint16,
 ) {
 	t.Helper()
 	packed, err := response.Pack()
 	require.NoError(t, err)
-	assert.Greater(t, len(packed), minLength)
-	assert.LessOrEqual(t, len(packed), maxLength)
+	assert.Greater(t, len(packed), int(minLength))
+	assert.LessOrEqual(t, len(packed), int(maxLength))
 }
 
 func Test_truncateToFit(t *testing.T) {
@@ -76,32 +77,41 @@ func Test_truncateToFit(t *testing.T) {
 
 	testCases := map[string]struct {
 		makeResponse      func() *dns.Msg
-		maxSize           int
+		maxSize           uint16
 		expectedDropped   bool
 		expectedTruncated bool
-		expectedAnswers   int // -1 to not check the count
-		expectedMaxPacked int // 0 to not check, for responses left oversized
+		// expectedAnswerCount is only checked when
+		// checkAnswerCount is set.
+		expectedAnswerCount uint
+		checkAnswerCount    bool
+		expectedMaxPacked   uint16 // 0 to not check, for left oversized ones
+		expectedPrefix      bool
 	}{
 		"fits_without_change": {
-			makeResponse:      func() *dns.Msg { return newTruncationTestResponse(4) },
-			maxSize:           1232,
-			expectedDropped:   false,
-			expectedTruncated: false,
-			expectedAnswers:   4,
-			expectedMaxPacked: 1232,
+			makeResponse:        func() *dns.Msg { return newTestResponse(4) },
+			maxSize:             1232,
+			expectedDropped:     false,
+			expectedTruncated:   false,
+			expectedAnswerCount: 4,
+			checkAnswerCount:    true,
+			expectedMaxPacked:   1232,
 		},
 		"answers_dropped_to_fit": {
-			makeResponse:      func() *dns.Msg { return newTruncationTestResponse(32) },
+			makeResponse:      func() *dns.Msg { return newTestResponse(32) },
 			maxSize:           dns.MinMsgSize,
 			expectedDropped:   true,
 			expectedTruncated: true,
-			expectedAnswers:   -1,
+			// The records kept must be the first ones of the
+			// original answer section, in order, not an arbitrary
+			// subset.
+			expectedPrefix:    true,
 			expectedMaxPacked: dns.MinMsgSize,
 		},
 		"no_answer_left_too_big_sets_tc": {
 			makeResponse: func() *dns.Msg {
-				authority := make([]dns.RR, 0, 40)
-				for i := range 40 {
+				const authorityCount uint = 40
+				authority := make([]dns.RR, 0, authorityCount)
+				for i := range authorityCount {
 					authority = append(authority, &dns.NS{
 						Hdr: dns.RR_Header{
 							Name:   fmt.Sprintf("ns%02d.example.com.", i),
@@ -112,15 +122,16 @@ func Test_truncateToFit(t *testing.T) {
 						Ns: fmt.Sprintf("ns%02d.example.com.", i),
 					})
 				}
-				response := newTruncationTestResponse(1)
+				response := newTestResponse(1)
 				response.Answer = nil
 				response.Ns = authority
 				return response
 			},
-			maxSize:           dns.MinMsgSize,
-			expectedDropped:   false,
-			expectedTruncated: true,
-			expectedAnswers:   0,
+			maxSize:             dns.MinMsgSize,
+			expectedDropped:     false,
+			expectedTruncated:   true,
+			expectedAnswerCount: 0,
+			checkAnswerCount:    true,
 			// Left oversized on purpose: with no answer record left
 			// to drop, only the TC flag can be set, the client then
 			// retries over TCP.
@@ -133,55 +144,27 @@ func Test_truncateToFit(t *testing.T) {
 			t.Parallel()
 
 			response := testCase.makeResponse()
+			originalAnswers := make([]dns.RR, len(response.Answer))
+			copy(originalAnswers, response.Answer)
 
 			dropped := truncateToFit(response, testCase.maxSize)
 
 			assert.Equal(t, testCase.expectedDropped, dropped)
 			assert.Equal(t, testCase.expectedTruncated, response.Truncated)
-			if testCase.expectedAnswers >= 0 {
-				assert.Len(t, response.Answer, testCase.expectedAnswers)
+			if testCase.checkAnswerCount {
+				assert.Len(t, response.Answer, int(testCase.expectedAnswerCount))
+			}
+			if testCase.expectedPrefix {
+				require.NotEmpty(t, response.Answer)
+				require.Less(t, len(response.Answer), len(originalAnswers))
+				assert.Equal(t, originalAnswers[:len(response.Answer)],
+					response.Answer)
 			}
 			if testCase.expectedMaxPacked > 0 {
-				requirePackedSize(t, response, -1, testCase.expectedMaxPacked)
+				requirePackedSize(t, response, 0, testCase.expectedMaxPacked)
 			}
 		})
 	}
-}
-
-func Test_truncateToFit_keeps_prefix_of_answers(t *testing.T) {
-	t.Parallel()
-
-	response := newTruncationTestResponse(32)
-	requirePackedSize(t, response, dns.MinMsgSize, 1232)
-	originalAnswers := make([]dns.RR, len(response.Answer))
-	copy(originalAnswers, response.Answer)
-
-	dropped := truncateToFit(response, dns.MinMsgSize)
-	require.True(t, dropped)
-	require.NotEmpty(t, response.Answer)
-	require.Less(t, len(response.Answer), len(originalAnswers))
-
-	// The records kept must be the first ones of the original answer
-	// section, in order, not an arbitrary subset.
-	assert.Equal(t, originalAnswers[:len(response.Answer)], response.Answer)
-}
-
-type recordingWriter struct {
-	dns.ResponseWriter
-	network         string
-	messagesWritten []*dns.Msg
-}
-
-func (w *recordingWriter) RemoteAddr() net.Addr {
-	if w.network == "tcp" {
-		return &net.TCPAddr{}
-	}
-	return &net.UDPAddr{}
-}
-
-func (w *recordingWriter) WriteMsg(message *dns.Msg) error {
-	w.messagesWritten = append(w.messagesWritten, message)
-	return nil
 }
 
 func Test_truncatingHandler_ServeDNS(t *testing.T) {
@@ -226,24 +209,34 @@ func Test_truncatingHandler_ServeDNS(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			writer := &recordingWriter{network: testCase.network}
-			handler := &truncatingHandler{
-				next: dns.HandlerFunc(func(w dns.ResponseWriter, _ *dns.Msg) {
-					err := w.WriteMsg(newTruncationTestResponse(32))
-					require.NoError(t, err)
-				}),
+			ctrl := gomock.NewController(t)
+			writer := NewMockResponseWriter(ctrl)
+			if testCase.network == "tcp" {
+				writer.EXPECT().RemoteAddr().Return(&net.TCPAddr{})
+			} else {
+				writer.EXPECT().RemoteAddr().Return(&net.UDPAddr{})
 			}
+			var written *dns.Msg
+			writer.EXPECT().WriteMsg(gomock.AssignableToTypeOf(&dns.Msg{})).
+				Do(func(message *dns.Msg) { written = message }).
+				Return(nil)
 
-			handler.ServeDNS(writer, newTruncationTestRequest(testCase.requestEDNS))
+			handler := New().Wrap(dns.HandlerFunc(
+				func(w dns.ResponseWriter, _ *dns.Msg) {
+					err := w.WriteMsg(newTestResponse(32))
+					require.NoError(t, err)
+				},
+			))
 
-			require.Len(t, writer.messagesWritten, 1)
-			written := writer.messagesWritten[0]
+			handler.ServeDNS(writer, newTestRequest(testCase.requestEDNS))
+
+			require.NotNil(t, written)
 			assert.Equal(t, testCase.expectedTruncated, written.Truncated)
 			if testCase.expectedFull {
 				assert.Len(t, written.Answer, 32)
 				return
 			}
-			requirePackedSize(t, written, -1, dns.MinMsgSize)
+			requirePackedSize(t, written, 0, dns.MinMsgSize)
 			assert.Greater(t, len(written.Answer), 0,
 				"truncation must keep as many answers as fit")
 			assert.Less(t, len(written.Answer), 32)
