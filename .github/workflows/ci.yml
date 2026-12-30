@@ -56,13 +56,19 @@ jobs:
       - name: Build test image
         run: docker build --target test -t test-container .
 
-      - name: Run tests in test container
+      - name: Run unit tests in test container
         run: |
           touch coverage.txt
           docker run --rm \
           -v "$(pwd)/coverage.txt:/tmp/gobuild/coverage.txt" \
           test-container \
           go test -race -coverprofile=coverage.txt ./...
+
+      - name: Run integration tests in test container
+        run: |
+          docker run --rm \
+          test-container \
+          go test -race -tags integration ./pkg/server ./pkg/dot ./pkg/doh ./internal/support
 
       - name: Run fuzz tests in test container
         run: |
