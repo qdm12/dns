@@ -128,9 +128,15 @@ func (p *Pool) newConn(ctx context.Context, network string) (
 	p.mutex.Lock()
 	index := p.findAddressForNewConn()
 	address := p.addrConns[index].address
+	// Count the dial in flight against this address, released by the deferred
+	// call below, so concurrent calls pick another address whilst dialing.
+	p.addrConns[index].pending++
 	p.mutex.Unlock()
 
 	defer func() {
+		p.mutex.Lock()
+		p.addrConns[index].pending--
+		p.mutex.Unlock()
 		if err != nil {
 			p.metrics.NewConnsInc(address, outcomeError)
 		} else {
@@ -207,6 +213,8 @@ func (p *Pool) reserveDeadSlot(addrIndex int) {
 // findAddressForNewConn finds the address index to use for creating a new connection.
 // It prefers addresses without any connections yet, otherwise it returns
 // the address with the least number of connections.
+// Connections being dialed right now count against their address, so two
+// concurrent calls never pick the same address when another one is free.
 // This favors equal parallelism across all addresses.
 // It scans round-robin from the next address to the last used address, in
 // the order of p.addrConns.
@@ -215,7 +223,7 @@ func (p *Pool) findAddressForNewConn() (addressIndex int) {
 	minIndex := -1
 	index := (p.lastUsedAddrIndex + 1) % len(p.addrConns)
 	for range len(p.addrConns) {
-		numberOfConns := len(p.addrConns[index].conns)
+		numberOfConns := len(p.addrConns[index].conns) + int(p.addrConns[index].pending)
 		switch {
 		case numberOfConns == 0:
 			return index

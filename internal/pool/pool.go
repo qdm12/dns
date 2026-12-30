@@ -21,8 +21,13 @@ type Pool struct {
 }
 
 type addressConns struct {
-	address       string
-	conns         []poolConn
+	address string
+	conns   []poolConn
+	// pending is the number of connections being dialed right now for this
+	// address, counted by [Pool.newConn] between picking the address and
+	// adding its connection (or failing), so concurrent calls do not all
+	// pick the same address whilst a dial is in flight.
+	pending       uint
 	connIDToIndex map[uint64]int
 }
 
