@@ -1,4 +1,4 @@
-package truncation
+package server
 
 import (
 	"fmt"
@@ -219,12 +219,12 @@ func Test_truncatingHandler_ServeDNS(t *testing.T) {
 				Do(func(message *dns.Msg) { written = message }).
 				Return(nil)
 
-			handler := New().Wrap(dns.HandlerFunc(
+			handler := &truncatingHandler{next: dns.HandlerFunc(
 				func(w dns.ResponseWriter, _ *dns.Msg) {
 					err := w.WriteMsg(newTestResponse(32))
 					require.NoError(t, err)
 				},
-			))
+			)}
 
 			handler.ServeDNS(writer, newTestRequest(testCase.requestEDNS))
 

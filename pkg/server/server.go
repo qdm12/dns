@@ -9,7 +9,6 @@ import (
 
 	"github.com/miekg/dns"
 	"github.com/qdm12/dns/v2/internal/exchanger"
-	"github.com/qdm12/dns/v2/pkg/middlewares/truncation"
 	"github.com/qdm12/goservices"
 )
 
@@ -77,9 +76,9 @@ func (s *Server) Start(ctx context.Context) (runError <-chan error, startErr err
 	for _, middleware := range s.settings.Middlewares {
 		handler = middleware.Wrap(handler)
 	}
-	// Outermost middleware, so every response written by the middleware
+	// Outermost handler, so every response written by the middleware
 	// chain is size limited to what the client advertised.
-	handler = truncation.New().Wrap(handler)
+	handler = &truncatingHandler{next: handler}
 
 	udpListener, tcpListener, err := setupListeners(ctx, *s.settings.ListeningAddress)
 	if err != nil {

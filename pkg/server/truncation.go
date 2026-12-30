@@ -1,23 +1,8 @@
-// Package truncation provides a middleware which enforces the UDP
-// payload size advertised by a client in its OPT record.
-package truncation
+package server
 
 import (
 	"github.com/miekg/dns"
 )
-
-type Middleware struct{}
-
-func New() (middleware *Middleware) {
-	return &Middleware{}
-}
-
-func (m *Middleware) String() string { return "truncation" }
-
-// Wrap wraps the DNS handler with the middleware.
-func (m *Middleware) Wrap(next dns.Handler) dns.Handler { //nolint:ireturn
-	return &truncatingHandler{next: next}
-}
 
 // truncatingHandler enforces the UDP payload size advertised by the
 // client in its OPT record, per RFC 6891 sections 6.2.1 and 6.2.3:
