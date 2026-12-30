@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/miekg/dns"
+	"github.com/qdm12/dns/v2/internal/dnsmsg"
 )
 
 type Middleware struct {
@@ -63,7 +64,7 @@ func (h *handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		response := &dns.Msg{
 			Answer: rrs,
 		}
-		response.SetReply(r)
+		dnsmsg.SetReply(response, r)
 		_ = w.WriteMsg(response)
 		return
 	}

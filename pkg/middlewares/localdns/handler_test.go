@@ -227,9 +227,11 @@ func Test_handler(t *testing.T) {
 	}
 	expectedFinalResponse := &dns.Msg{
 		MsgHdr: dns.MsgHdr{
-			Response: true,
-			Rcode:    dns.RcodeSuccess,
+			Response:           true,
+			RecursionAvailable: true,
+			Rcode:              dns.RcodeSuccess,
 		},
+		Compress: true,
 		Question: []dns.Question{{
 			Name: "domain.local.", Qtype: dns.TypeTXT,
 		}},
@@ -259,7 +261,7 @@ func Test_handler(t *testing.T) {
 	}
 }
 
-func Test_handler_ServeDNS(t *testing.T) {
+func Test_handler_ServeDNS(t *testing.T) { //nolint:maintidx // Table of handler constructions.
 	t.Parallel()
 
 	errTest := errors.New("test error")
@@ -354,9 +356,11 @@ func Test_handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeNameError,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeNameError,
 				},
+				Compress: true,
 				Question: []dns.Question{{
 					Qclass: dns.ClassINET,
 					Qtype:  dns.TypeA,
@@ -398,9 +402,11 @@ func Test_handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeNameError,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeNameError,
 				},
+				Compress: true,
 				Question: []dns.Question{{
 					Name: "domain.local.",
 				}},
@@ -415,6 +421,7 @@ func Test_handler_ServeDNS(t *testing.T) {
 			makeHandler: func(ctrl *gomock.Controller) *handler {
 				ctx := context.Background()
 
+				// No logger: a successful local exchange logs nothing.
 				localExchanges := []exchangerIntf{
 					makeTestExchanger(ctrl, ctx, &dns.Msg{
 						MsgHdr: dns.MsgHdr{
@@ -437,8 +444,14 @@ func Test_handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Rcode: dns.RcodeSuccess,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeSuccess,
 				},
+				Compress: true,
+				Question: []dns.Question{{
+					Name: "domain.local.",
+				}},
 				Answer: []dns.RR{
 					&dns.TXT{Txt: []string{"handled_by_local"}},
 				},
@@ -494,8 +507,16 @@ func Test_handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Rcode: dns.RcodeSuccess,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeSuccess,
 				},
+				Compress: true,
+				Question: []dns.Question{{
+					Qclass: dns.ClassINET,
+					Qtype:  dns.TypeA,
+					Name:   "domain.local.",
+				}},
 				Answer: []dns.RR{
 					&dns.TXT{Txt: []string{"handled_by_local"}},
 				},

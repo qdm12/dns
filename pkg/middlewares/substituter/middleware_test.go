@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/miekg/dns"
+	"github.com/qdm12/dns/v2/internal/dnsmsg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -64,7 +65,7 @@ func Test_New(t *testing.T) {
 			},
 		},
 	}
-	substitutedResponse.SetReply(request)
+	dnsmsg.SetReply(substitutedResponse, request)
 
 	writer.EXPECT().WriteMsg(substitutedResponse)
 
@@ -95,7 +96,7 @@ func Test_handler_ServeDNS(t *testing.T) {
 			},
 		},
 	}
-	response.SetReply(request)
+	dnsmsg.SetReply(response, request)
 
 	testCases := map[string]struct {
 		settings              Settings

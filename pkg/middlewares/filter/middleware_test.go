@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/miekg/dns"
+	"github.com/qdm12/dns/v2/internal/dnsmsg"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -144,5 +145,5 @@ func newAnswerResponse(request *dns.Msg, addresses ...string) *dns.Msg {
 }
 
 func newRefusedResponse(request *dns.Msg) *dns.Msg {
-	return new(dns.Msg).SetRcode(request, dns.RcodeRefused)
+	return dnsmsg.SetRcode(new(dns.Msg), request, dns.RcodeRefused)
 }

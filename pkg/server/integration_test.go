@@ -107,14 +107,12 @@ func Test_Server_Mocks(t *testing.T) {
 					Rrtype: dns.TypeOPT,
 					Class:  1232, // UDP size
 				},
-				Option: []dns.EDNS0{
-					&dns.EDNS0_PADDING{
-						// padding changes with message content
-						// the comparison only checks both length
-						// are empty or non-empty.
-						Padding: []byte{0},
-					},
-				},
+				// The OPT record of the upstream response is replaced
+				// with one describing this server. Its options such as the
+				// upstream padding must not leak: padding is the upstream
+				// server’s countermeasure against traffic analysis of the
+				// upstream connection, never something the client asked for,
+				// so dropping it has no end user impact, see dnsmsg.finalize.
 			},
 		},
 	}
@@ -160,14 +158,12 @@ func Test_Server_Mocks(t *testing.T) {
 					Rrtype: dns.TypeOPT,
 					Class:  1232, // UDP size
 				},
-				Option: []dns.EDNS0{
-					&dns.EDNS0_PADDING{
-						// padding changes with message content
-						// the comparison only checks both length
-						// are empty or non-empty.
-						Padding: []byte{0},
-					},
-				},
+				// The OPT record of the upstream response is replaced
+				// with one describing this server. Its options such as the
+				// upstream padding must not leak: padding is the upstream
+				// server’s countermeasure against traffic analysis of the
+				// upstream connection, never something the client asked for,
+				// so dropping it has no end user impact, see dnsmsg.finalize.
 			},
 		},
 	}

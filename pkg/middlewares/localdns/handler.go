@@ -142,11 +142,16 @@ func (h *handler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 			}
 			continue
 		}
+		// Copy the response before setting its reply fields: the
+		// in-flight exchange object is shared with waiter requests,
+		// which copy it concurrently, see [waitInFlight].
+		response = response.Copy()
+		dnsmsg.SetReply(response, r)
 		_ = w.WriteMsg(response)
 		return
 	}
 
-	response := new(dns.Msg).SetRcode(r, dns.RcodeNameError)
+	response := dnsmsg.SetRcode(new(dns.Msg), r, dns.RcodeNameError)
 	_ = w.WriteMsg(response)
 }
 

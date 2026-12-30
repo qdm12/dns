@@ -77,9 +77,11 @@ func Test_Handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeServerFailure,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeServerFailure,
 				},
+				Compress: true,
 				Question: []dns.Question{{Name: "test"}},
 			},
 		},
@@ -108,8 +110,10 @@ func Test_Handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
+					Response:           true,
+					RecursionAvailable: true,
 				},
+				Compress: true,
 				Question: []dns.Question{{Name: "test"}},
 				Answer:   []dns.RR{&dns.A{}},
 			},
@@ -137,8 +141,10 @@ func Test_Handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
+					Response:           true,
+					RecursionAvailable: true,
 				},
+				Compress: true,
 				Question: []dns.Question{{Name: "test"}},
 				Answer:   []dns.RR{&dns.A{}},
 			},
@@ -170,9 +176,11 @@ func Test_Handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeNameError,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeNameError,
 				},
+				Compress: true,
 				Question: []dns.Question{{Name: "test"}},
 				Ns:       newNotFoundAuthority(),
 			},
@@ -201,9 +209,11 @@ func Test_Handler_ServeDNS(t *testing.T) {
 			},
 			response: &dns.Msg{
 				MsgHdr: dns.MsgHdr{
-					Response: true,
-					Rcode:    dns.RcodeServerFailure,
+					Response:           true,
+					RecursionAvailable: true,
+					Rcode:              dns.RcodeServerFailure,
 				},
+				Compress: true,
 				Question: []dns.Question{{Name: "test"}},
 			},
 		},
