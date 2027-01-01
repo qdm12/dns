@@ -33,16 +33,16 @@ func BuildFilterMetrics(userSettings config.Metrics, //nolint:ireturn
 	}
 }
 
-type FilterLogger struct {
+type MessageLogger struct {
 	logger Logger
 }
 
-func (f *FilterLogger) Log(s string) {
+func (f *MessageLogger) Log(s string) {
 	f.logger.Info(s)
 }
 
-func BuildFilterLogger(logger Logger) *FilterLogger {
-	return &FilterLogger{
+func BuildMessageLogger(logger Logger) *MessageLogger {
+	return &MessageLogger{
 		logger: logger,
 	}
 }

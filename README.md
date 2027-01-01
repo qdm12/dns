@@ -51,6 +51,7 @@ It's fully coded in Go and is a single and cross platform binary program.
   - auto-update [block lists](https://github.com/qdm12/files) periodically with minimal downtime
   - Specify custom hostnames and IP addresses
 - DNS rebinding protection
+- Drop DNS record types, for example respond with NODATA to `AAAA` queries
 - [Prometheus Metrics](https://github.com/qdm12/dns/blob/v2.0.0-beta/readme/metrics)
 - Container specific features 🐋
   - Tiny **16MB** Docker image (uncompressed, amd64) based on the empty image [scratch](https://hub.docker.com/_/scratch)
@@ -121,6 +122,7 @@ For example, the environment variable `UPSTREAM_TYPE` corresponds to the CLI fla
 | `ALLOWED_CIDRS` | | comma separated list of IP networks (CIDRs) to leave unblocked |
 | `BLOCK_IPS` | | comma separated list of IPs to block from being returned to clients |
 | `BLOCK_CIDRS` | | comma separated list of IP networks (CIDRs) to block from being returned to clients |
+| `DROP_RECORD_TYPES` | | comma separated list of DNS record types to drop, for example `AAAA,TXT`. A query of a dropped type is answered with NODATA (`NOERROR` rcode and no answer records) without being forwarded upstream, and records of dropped types are removed from responses (for example of `ANY` queries). Any record type name understood by `dig` is valid |
 | `REBINDING_PROTECTION_EXEMPT_HOSTNAMES` | | comma separated list of hostnames to exempt from DNS rebinding protection |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 | `LOG_CALLER` | `hidden` | `hidden` or `short` |
